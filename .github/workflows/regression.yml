@@ -1,0 +1,38 @@
+name: Document checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  repository-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate tracked documents and reject unresolved conflicts
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re, subprocess
+          paths = subprocess.check_output(['git', 'ls-files', '-z', '--', '*.md', '*.html']).split(b'\0')
+          for path in filter(None, paths):
+              doc = Path(path.decode())
+              if doc.is_symlink():
+                  raise SystemExit('Unexpected document symlink')
+              content = doc.read_text(encoding='utf-8')
+              if re.search(r'^(<<<<<<< |>>>>>>> )', content, re.M):
+                  raise SystemExit('Unresolved merge markers in a document')
+          if not Path('index.html').read_text(encoding='utf-8').strip():
+              raise SystemExit('Empty entry point')
+          PY
